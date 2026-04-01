@@ -114,8 +114,27 @@ async function mergeSegments(listPath, outputPath) {
   }
 }
 
+/**
+ * Recursively deletes the segment directory after a successful merge.
+ * Non-fatal — returns boolean and logs warning on failure.
+ * Never interrupts the pipeline.
+ * 
+ * @param {string} segmentDir - Absolute path to the directory to delete
+ * @returns {Promise<boolean>} true if deleted, false on failure
+ */
+async function cleanupSegments(segmentDir) {
+  try {
+    await fs.promises.rm(segmentDir, { recursive: true, force: true });
+    return true;
+  } catch (err) {
+    console.warn(`[cleanup] Falha ao deletar ${segmentDir}: ${err.message}`);
+    return false;
+  }
+}
+
 module.exports = {
   ensureFfmpeg,
   generateConcatList,
-  mergeSegments
+  mergeSegments,
+  cleanupSegments
 };
