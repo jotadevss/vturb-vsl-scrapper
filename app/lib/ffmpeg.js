@@ -44,7 +44,78 @@ function generateConcatList(segmentDir, segmentCount) {
   return listPath;
 }
 
+/**
+ * Executes ffmpeg with given args and returns a Promise with stdout/stderr.
+ * Internal helper — not exported.
+ * 
+ * @param {string[]} args - ffmpeg arguments
+ * @returns {Promise<{stdout: string, stderr: string}>}
+ */
+function runFfmpeg(args) {
+  return new Promise((resolve, reject) => {
+    execFile('ffmpeg', args, { timeout: 120000 }, (err, stdout, stderr) => {
+      if (err) {
+        return reject({ error: err, stderr: stderr || '' });
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
+/**
+ * Merges .ts segments into a single .mp4 using ffmpeg.
+ * Tries concat demuxer first, falls back to pipe-concat on failure.
+ * 
+ * @param {string} listPath - Absolute path to the concat list.txt
+ * @param {string} outputPath - Absolute path for the output .mp4
+ * @returns {Promise<{success: boolean, outputPath: string, error?: string}>}
+ */
+async function mergeSegments(listPath, outputPath) {
+  // Strategy 1: concat demuxer
+  try {
+    await runFfmpeg([
+      '-y', '-f', 'concat', '-safe', '0',
+      '-i', listPath,
+      '-c', 'copy', outputPath
+    ]);
+
+    const stat = fs.statSync(outputPath);
+    if (stat.size > 0) {
+      return { success: true, outputPath };
+    }
+  } catch (e) {
+    // concat demuxer failed — try fallback
+  }
+
+  // Strategy 2: pipe-concat fallback
+  try {
+    const segmentDir = path.dirname(listPath);
+    const listContent = fs.readFileSync(listPath, 'utf8');
+    const segments = listContent
+      .split('\n')
+      .filter(line => line.startsWith('file '))
+      .map(line => path.join(segmentDir, line.replace(/^file '/, '').replace(/'$/, '')));
+
+    const concatInput = 'concat:' + segments.join('|');
+
+    await runFfmpeg([
+      '-y', '-i', concatInput,
+      '-c', 'copy', outputPath
+    ]);
+
+    const stat = fs.statSync(outputPath);
+    if (stat.size > 0) {
+      return { success: true, outputPath };
+    }
+
+    return { success: false, outputPath, error: 'Output file is 0 bytes after fallback merge' };
+  } catch (e) {
+    return { success: false, outputPath, error: e.stderr || e.error?.message || 'Unknown merge error' };
+  }
+}
+
 module.exports = {
   ensureFfmpeg,
-  generateConcatList
+  generateConcatList,
+  mergeSegments
 };
