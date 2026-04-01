@@ -20,21 +20,43 @@ const VSL_BAR_FORMAT = '\u25B8 {name}  [{bar}] {percentage}% | {speed} | ETA {et
 const GLOBAL_BAR_FORMAT = '\u2500\u2500 Total   [{bar}] {percentage}% | {value}/{total} segments';
 
 /**
- * Creates a progress tracker instance with a MultiBar container.
- * T6 will add MetricsTracker class to this module.
- * T7 will add controller functions (addVslBar, updateVslBar, etc.).
+ * Creates a progress tracker with multi-bar management for VSL downloads.
+ * Returns a controller object with methods to add/update/finalize bars.
+ * Degrades gracefully to console.log in non-TTY environments.
  *
- * @param {number} totalVsls - Number of VSLs in the batch (used for sizing)
- * @returns {{ multiBar: cliProgress.MultiBar, isTTY: boolean }}
+ * @param {number} totalVsls - Number of VSLs in the batch
+ * @returns {ProgressController}
  */
 function createProgressTracker(totalVsls) {
   const isTTY = Boolean(process.stdout.isTTY);
 
+  // --- Non-TTY fallback: plain console.log, no ANSI ---
   if (!isTTY) {
-    // Non-TTY: return a stub — T7 will implement console.log fallback
-    return { multiBar: null, isTTY };
+    return {
+      isTTY,
+      addVslBar(name, totalSegments) {
+        console.log(`[${name}] Starting download: ${totalSegments} segments`);
+        return name;
+      },
+      updateVslBar(barId, completedSegments, totalSegments, speed, eta) {
+        const pct = Math.round((completedSegments / totalSegments) * 100);
+        console.log(`[${barId}] ${pct}% (${completedSegments}/${totalSegments}) | ${speed} | ETA ${eta}`);
+      },
+      setVslMerging(barId) {
+        console.log(`[${barId}] Merging...`);
+      },
+      setVslComplete(barId) {
+        console.log(`[${barId}] Complete`);
+      },
+      updateGlobalBar(totalCompleted, totalSegments) {
+        const pct = Math.round((totalCompleted / totalSegments) * 100);
+        console.log(`[Total] ${pct}% (${totalCompleted}/${totalSegments} segments)`);
+      },
+      stop() {},
+    };
   }
 
+  // --- TTY mode: real multi-bar progress ---
   const multiBar = new cliProgress.MultiBar({
     hideCursor: true,
     clearOnComplete: false,
@@ -45,7 +67,84 @@ function createProgressTracker(totalVsls) {
     format: VSL_BAR_FORMAT,
   });
 
-  return { multiBar, isTTY };
+  /** @type {Map<string, cliProgress.SingleBar>} */
+  const bars = new Map();
+  let globalBar = null;
+
+  return {
+    isTTY,
+
+    /**
+     * Creates an individual progress bar for a VSL.
+     * @param {string} name - Display name for the bar
+     * @param {number} totalSegments - Total segments to download
+     * @returns {string} barId (same as name)
+     */
+    addVslBar(name, totalSegments) {
+      const bar = multiBar.create(totalSegments, 0, {
+        name: name.padEnd(12),
+        speed: '0 KB/s',
+        eta: '--',
+      });
+      bars.set(name, bar);
+      return name;
+    },
+
+    /**
+     * Updates a VSL bar with current progress and metrics.
+     * @param {string} barId
+     * @param {number} completedSegments
+     * @param {number} totalSegments
+     * @param {string} speed - Formatted speed string from MetricsTracker
+     * @param {string} eta - Formatted ETA string from MetricsTracker
+     */
+    updateVslBar(barId, completedSegments, totalSegments, speed, eta) {
+      const bar = bars.get(barId);
+      if (!bar) return;
+      bar.update(completedSegments, { speed, eta });
+    },
+
+    /**
+     * Transitions a VSL bar to "Merging..." status.
+     * @param {string} barId
+     */
+    setVslMerging(barId) {
+      const bar = bars.get(barId);
+      if (!bar) return;
+      bar.update({ speed: '\u25A0 Merging...', eta: '--' });
+    },
+
+    /**
+     * Transitions a VSL bar to "Complete" status.
+     * @param {string} barId
+     */
+    setVslComplete(barId) {
+      const bar = bars.get(barId);
+      if (!bar) return;
+      bar.update({ speed: '\u25CF Complete', eta: '' });
+    },
+
+    /**
+     * Updates the global batch progress bar. Creates it on first call.
+     * @param {number} totalCompleted
+     * @param {number} totalSegments
+     */
+    updateGlobalBar(totalCompleted, totalSegments) {
+      if (!globalBar) {
+        globalBar = multiBar.create(totalSegments, 0, {}, {
+          format: GLOBAL_BAR_FORMAT,
+        });
+      }
+      globalBar.update(totalCompleted);
+    },
+
+    /**
+     * Stops the multi-bar rendering. Call once when all work is done.
+     */
+    stop() {
+      multiBar.stop();
+    },
+  };
 }
 
 /**
