@@ -242,7 +242,9 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`Vturb Batch VSL Downloader ── ${args.length} URL(s)\n`);
+  console.log(`Vturb Batch VSL Downloader \u2500\u2500 ${args.length} URL(s)\n`);
+
+  const startTime = Date.now();
 
   // Create progress tracker for the batch
   const tracker = createProgressTracker(args.length);
@@ -255,16 +257,35 @@ async function main() {
   // Stop progress bars before printing summary
   tracker.stop();
 
-  const successCount = results.filter(Boolean).length;
-  const mergedCount = results.filter(r => r && r.merged).length;
-  const totalDownloaded = results.filter(Boolean).reduce((sum, r) => sum + r.downloaded, 0);
-  const totalErrors = results.filter(Boolean).reduce((sum, r) => sum + r.errors, 0);
+  // T10: Aggregate metrics for final summary
+  const successResults = results.filter(Boolean);
+  const successCount = successResults.length;
+  const failCount = args.length - successCount;
+  const mergedCount = successResults.filter(r => r.merged).length;
+  const totalDownloaded = successResults.reduce((sum, r) => sum + r.downloaded, 0);
+  const totalErrors = successResults.reduce((sum, r) => sum + r.errors, 0);
+  const elapsedSec = Math.round((Date.now() - startTime) / 1000);
+  const elapsedStr = MetricsTracker.formatTime(elapsedSec);
 
-  console.log(`\n${'─'.repeat(50)}`);
-  console.log(`  Finalizado: ${successCount}/${args.length} VSLs processadas`);
-  console.log(`  Segmentos:  ${totalDownloaded} baixados | ${totalErrors} erros`);
-  console.log(`  Merges:     ${mergedCount} concluidos`);
-  console.log(`${'─'.repeat(50)}`);
+  // Collect total size strings from results
+  const sizeList = successResults
+    .filter(r => r.totalSize)
+    .map(r => r.totalSize);
+  const totalSizeDisplay = sizeList.length > 0 ? sizeList.join(' + ') : 'N/A';
+
+  // T10: Final summary with technical icons, no emojis
+  const sep = '\u2500'.repeat(50);
+  console.log(`\n${sep}`);
+  console.log(`  \u25B8 VSLs:       ${successCount}/${args.length} processadas (${mergedCount} merged)`);
+  console.log(`  \u25B8 Segmentos:  ${totalDownloaded} baixados | ${totalErrors} erros`);
+  console.log(`  \u25B8 Tamanho:    ${totalSizeDisplay}`);
+  console.log(`  \u25B8 Tempo:      ${elapsedStr}`);
+  console.log(`${sep}`);
+
+  // Exit code: 0 if all VSLs OK, 1 if any failed
+  if (failCount > 0 || totalErrors > 0) {
+    process.exit(1);
+  }
 }
 
 main().catch(console.error);

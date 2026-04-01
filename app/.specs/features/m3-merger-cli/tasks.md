@@ -2,7 +2,7 @@
 
 **Spec**: `.specs/features/m3-merger-cli/spec.md`
 **Context**: `.specs/features/m3-merger-cli/context.md`
-**Status**: Draft
+**Status**: Complete
 
 ---
 
@@ -246,10 +246,10 @@ Fase 3 depende de ambas estarem completas.
 **Requirement**: PROG-01
 
 **Done when**:
-- [ ] Resumo final exibe: total de VSLs, segmentos baixados, erros, tamanho total, tempo total
-- [ ] Formatação com ícones técnicos (`▸`, `─`, `│`) sem emojis
-- [ ] Se `!process.stdout.isTTY`, todo o progress system usa `console.log` flat (sem ANSI escapes)
-- [ ] Exit code 0 se todas VSLs OK, 1 se alguma falhou
+- [x] Resumo final exibe: total de VSLs, segmentos baixados, erros, tamanho total, tempo total
+- [x] Formatação com ícones técnicos (`▸`, `─`, `│`) sem emojis
+- [x] Se `!process.stdout.isTTY`, todo o progress system usa `console.log` flat (sem ANSI escapes)
+- [x] Exit code 0 se todas VSLs OK, 1 se alguma falhou
 
 **Verify**: Executar pipeline completo com 1+ URLs. Verificar resumo limpo no terminal. Testar com `| cat` para simular pipe (sem TTY).
 
@@ -269,4 +269,4 @@ Fase 3 depende de ambas estarem completas.
 | T7: Multi-bar integration | 5 controller funcs | 1 | ✅ Done |
 | T8: Pipeline master rewrite | 1 função refactor | 1 | ✅ Done |
 | T9: Fail-fast entry point | 3 linhas | 1 | ✅ Done |
-| T10: Resumo final + degradation | 1 bloco | 1 | ✅ Granular |
+| T10: Resumo final + degradation | 1 bloco | 1 | ✅ Done |
