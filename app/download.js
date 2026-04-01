@@ -4,7 +4,7 @@ const { extractViaRegex, extractViaPuppeteer } = require('./lib/extractor');
 const { checkSegmentExists, findUpperBound, findExactLimit } = require('./lib/discoverer');
 const { downloadSegment } = require('./lib/downloader');
 const { TaskPoolManager } = require('./lib/pool-manager');
-const { generateConcatList, mergeSegments, cleanupSegments } = require('./lib/ffmpeg');
+const { ensureFfmpeg, generateConcatList, mergeSegments, cleanupSegments } = require('./lib/ffmpeg');
 const { createProgressTracker, MetricsTracker } = require('./lib/progress');
 const config = require('./lib/config');
 
@@ -230,6 +230,15 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
     console.error("Uso: node download.js <url...>");
+    process.exit(1);
+  }
+
+  // T9: Fail-fast — abort before any download if ffmpeg is unavailable
+  try {
+    const ffmpegVersion = await ensureFfmpeg();
+    console.log(`▸ ffmpeg detected: ${ffmpegVersion}`);
+  } catch (err) {
+    console.error(`[FATAL] ${err.message}`);
     process.exit(1);
   }
 
