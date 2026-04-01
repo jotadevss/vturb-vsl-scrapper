@@ -1,4 +1,6 @@
 const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Validates that ffmpeg is available in the system PATH.
@@ -23,6 +25,26 @@ function ensureFfmpeg() {
   });
 }
 
+/**
+ * Generates a concat demuxer list file for ffmpeg.
+ * Creates a `list.txt` inside segmentDir with entries ordered by numeric index.
+ * 
+ * @param {string} segmentDir - Absolute path to the directory containing .ts segments
+ * @param {number} segmentCount - Total number of segments (0-indexed: segment_0 to segment_{count-1})
+ * @returns {string} Absolute path to the generated list.txt
+ */
+function generateConcatList(segmentDir, segmentCount) {
+  const lines = [];
+  for (let i = 0; i < segmentCount; i++) {
+    lines.push(`file 'segment_${i}.ts'`);
+  }
+
+  const listPath = path.join(segmentDir, 'list.txt');
+  fs.writeFileSync(listPath, lines.join('\n') + '\n', 'utf8');
+  return listPath;
+}
+
 module.exports = {
-  ensureFfmpeg
+  ensureFfmpeg,
+  generateConcatList
 };
