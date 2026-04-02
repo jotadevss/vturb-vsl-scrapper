@@ -1,3 +1,9 @@
+// Safety net: prevent orphaned Puppeteer rejection from crashing process
+// (e.g., dataPromise timeout fires after browser.close() in parallel mode)
+process.on('unhandledRejection', (reason) => {
+  console.error(`[unhandledRejection] ${reason?.message || reason}`);
+});
+
 const path = require('path');
 const fs = require('fs');
 const { extractViaRegex, extractViaPuppeteer } = require('./lib/extractor');
@@ -16,19 +22,43 @@ let globalCompleted = 0;
 let globalTotalSegments = 0;
 
 /**
- * Master fallback pipeline for extraction
+ * Master fallback pipeline for extraction with CDN validation.
+ * 
+ * Flow:
+ *   1. Try regex extraction (fast, no browser)
+ *   2. Validate segment_0 exists on CDN → if OK, return
+ *   3. If 403 → regex found wrong mediaId → fallback to Puppeteer
+ *   4. If regex throws → also fallback to Puppeteer
  */
 async function extractIds(url) {
+  let regexResult = null;
+  let errRegex = null;
+
+  // Step 1: Try regex
   try {
-    return await extractViaRegex(url);
-  } catch (errRegex) {
-    try {
-      return await extractViaPuppeteer(url);
-    } catch (errFallback) {
-      throw new Error(`Falha no Fallback Completo para extrair a URL. Causas relativas:
- - Regex exception: ${errRegex.message}
- - Puppeteer exception: ${errFallback.message}`);
+    regexResult = await extractViaRegex(url);
+  } catch (err) {
+    errRegex = err;
+  }
+
+  // Step 2: If regex succeeded, validate against CDN
+  if (regexResult) {
+    const testUrl = buildSegmentUrl(regexResult.accountId, regexResult.mediaId, 0);
+    const segmentExists = await checkSegmentExists(testUrl);
+    if (segmentExists) {
+      return regexResult; // Confirmed — mediaId is correct
     }
+    // segment_0 returned 403 → regex found wrong mediaId (player ID != media ID)
+  }
+
+  // Step 3: Fallback to Puppeteer (intercepts real network traffic)
+  try {
+    return await extractViaPuppeteer(url);
+  } catch (errFallback) {
+    const regexMsg = errRegex
+      ? errRegex.message
+      : `Regex found IDs but segment_0 returned 403 (accountId=${regexResult?.accountId}, mediaId=${regexResult?.mediaId})`;
+    throw new Error(`Falha no Fallback Completo para extrair a URL. Causas relativas:\n - Regex: ${regexMsg}\n - Puppeteer: ${errFallback.message}`);
   }
 }
 
@@ -78,6 +108,21 @@ async function discoverSegmentCount(accountId, mediaId) {
 async function processVsl(url, index, tracker) {
   const vslName = `video_${index + 1}`;
 
+  try {
+    return await _processVslInner(url, index, vslName, tracker);
+  } catch (err) {
+    // Top-level safety net — processVsl must NEVER reject to avoid
+    // unhandled rejections crashing the batch in parallel mode.
+    console.error(`  [${vslName}] Unexpected pipeline error: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Inner implementation of processVsl — isolated so the outer function
+ * can guarantee a top-level catch that always returns null on failure.
+ */
+async function _processVslInner(url, index, vslName, tracker) {
   // Step 1: Extract IDs
   let ids;
   try {
@@ -206,13 +251,16 @@ async function runSequential(urls, tracker) {
 
 /**
  * Modo Paralelo (> 10 VSLs): balanceamento pareado via Pool.
+ * Uses Promise.allSettled to prevent unhandled rejections from crashing
+ * the process when multiple VSLs fail concurrently.
  */
 async function runParallel(urls, tracker) {
   const vslPool = new TaskPoolManager(config.MAX_ACTIVE_VSLS);
   const promises = urls.map((url, index) =>
     vslPool.enqueue(() => processVsl(url, index, tracker))
   );
-  return Promise.all(promises);
+  const settled = await Promise.allSettled(promises);
+  return settled.map(r => r.status === 'fulfilled' ? r.value : null);
 }
 
 /**
